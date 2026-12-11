@@ -1,19 +1,21 @@
 #!/bin/zsh
-# CanvasBar 构建脚本：编译 → 打包 .app → ad-hoc 签名
+# CanvasBar 构建脚本：编译 → 打包 .app → 签名（支持 CODESIGN_IDENTITY，默认 ad-hoc）
 set -e
 cd "$(dirname "$0")"
 
 APP=CanvasBar
-VERSION=$(tr -d '[:space:]' < VERSION 2>/dev/null || echo 2.15.0)
+VERSION=$(tr -d '[:space:]' < VERSION 2>/dev/null || echo 3.0.0)
 BUILD="$PWD/.build"
 APPDIR="$BUILD/$APP.app"
+SIGN_ID="${CODESIGN_IDENTITY:--}"
 
 [ -e "$APPDIR" ] && /usr/bin/trash "$APPDIR" 2>/dev/null
 mkdir -p "$APPDIR/Contents/MacOS" "$APPDIR/Contents/Resources"
 
-swiftc -O -swift-version 5 -parse-as-library CanvasBar.swift -o "$APPDIR/Contents/MacOS/$APP"
+swiftc -O -swift-version 5 -parse-as-library \
+    Sources/CanvasBarCore/*.swift Sources/CanvasBarApp/*.swift \
+    -o "$APPDIR/Contents/MacOS/$APP"
 
-# 应用图标（Assets/make_appicon.swift 生成；文件存在才拷贝）
 if [ -f AppIcon.icns ]; then
     cp AppIcon.icns "$APPDIR/Contents/Resources/AppIcon.icns"
 fi
@@ -35,10 +37,9 @@ cat > "$APPDIR/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-codesign --force -s - "$APPDIR" 2>/dev/null || true
+codesign --force -s "$SIGN_ID" "$APPDIR" 2>/dev/null || true
 
-# 不在 LaunchServices 里留 .build 副本的登记（否则「打开方式」会指到构建目录）
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister \
     -u "$APPDIR" >/dev/null 2>&1 || true
 
-echo "Built: $APPDIR"
+echo "Built: $APPDIR (v$VERSION, sign=$SIGN_ID)"
